@@ -6,7 +6,7 @@
     "test:e2e": "playwright test"
   },
   "devDependencies": {
-    "@healgate/reporter": "^0.1.0",
+    "@healgate/reporter": "^0.1.2",
     "@playwright/test": "^1.57.0"
   }
 }

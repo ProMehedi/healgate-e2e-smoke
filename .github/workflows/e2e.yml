@@ -64,6 +64,7 @@ jobs:
         with:
           name: healgate-shard-${{ matrix.shard }}
           path: .gatekeeper/runs/*.jsonl
+          include-hidden-files: true
           if-no-files-found: error
 
       - if: steps.pw.outcome == 'failure'
