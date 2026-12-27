@@ -1,3 +1,3 @@
 export function SubmitButton() {
-  return <button id="submit">Submit</button>;
+  return <button id="submit">Create Project</button>;
 }
