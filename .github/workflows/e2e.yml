@@ -1,0 +1,135 @@
+name: HealGate Live Smoke Test
+
+on:
+  pull_request:
+
+jobs:
+  # 1. Single-job triage: proves APP_ERROR + UI_DRIFT + PR comment creation (POST)
+  single-job:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+
+      - id: pw
+        run: npx playwright test
+        continue-on-error: true
+
+      - id: hg
+        if: steps.pw.outcome == 'failure'
+        uses: ProMehedi/healgate@v0
+        with:
+          github-token: ${{ github.token }}
+
+      - name: Verify single-job Action outputs
+        if: steps.pw.outcome == 'failure'
+        run: |
+          echo "verdict-summary=${{ steps.hg.outputs.verdict-summary }}"
+          test "${{ steps.hg.outputs.app-errors-count }}" = "1"
+          test "${{ steps.hg.outputs.ui-drifts-count }}" = "1"
+          test "${{ steps.hg.outputs.unknown-count }}" = "0"
+
+  # 2a. Sharded Playwright jobs uploading .gatekeeper/runs/*.jsonl
+  sharded-pw:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+
+      - id: pw
+        run: npx playwright test --shard=${{ matrix.shard }}/2
+        continue-on-error: true
+
+      - if: steps.pw.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: healgate-shard-${{ matrix.shard }}
+          path: .gatekeeper/runs/*.jsonl
+          if-no-files-found: error
+
+      - if: steps.pw.outcome == 'failure'
+        run: exit 1
+
+  # 2b. Shard aggregator (runs after single-job to also verify PATCH comment upsert!)
+  sharded-aggregate:
+    if: always() && needs.sharded-pw.result == 'failure'
+    needs: [sharded-pw, single-job]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: healgate-shard-*
+          path: .gatekeeper-shards
+
+      - id: agg
+        uses: ProMehedi/healgate/aggregate@v0
+        with:
+          github-token: ${{ github.token }}
+          artifact-glob: '.gatekeeper-shards/**/*.jsonl'
+
+      - name: Verify 2-shard aggregated outputs
+        run: |
+          echo "verdict-summary=${{ steps.agg.outputs.verdict-summary }}"
+          test "${{ steps.agg.outputs.app-errors-count }}" = "1"
+          test "${{ steps.agg.outputs.ui-drifts-count }}" = "1"
+
+  # 3. Shallow clone + read-only token (simulates fork PR 403 fallback + fetch-depth warning)
+  shallow-and-readonly-guard:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+
+      - id: pw
+        run: npx playwright test tests/rename-drift.spec.ts
+        continue-on-error: true
+
+      - id: hg
+        if: steps.pw.outcome == 'failure'
+        uses: ProMehedi/healgate@v0
+        with:
+          github-token: ${{ github.token }}
+
+      - name: Verify shallow-clone UNKNOWN fallback and non-fatal HTTP 403 skip
+        if: steps.pw.outcome == 'failure'
+        run: |
+          echo "verdict-summary=${{ steps.hg.outputs.verdict-summary }}"
+          test "${{ steps.hg.outputs.unknown-count }}" = "1"
+          test "${{ steps.hg.outputs.ui-drifts-count }}" = "0"

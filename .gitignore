@@ -1,0 +1,4 @@
+node_modules/
+.gatekeeper/
+test-results/
+playwright-report/

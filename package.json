@@ -1,0 +1,12 @@
+{
+  "name": "healgate-e2e-smoke",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@healgate/reporter": "^0.1.0",
+    "@playwright/test": "^1.57.0"
+  }
+}
